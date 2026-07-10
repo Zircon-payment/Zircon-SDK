@@ -1,0 +1,15 @@
+[package]
+name = "zircon-sdk"
+version = "0.1.0"
+edition = "2021"
+authors = ["Zircon-payment"]
+
+[dependencies]
+zircon-poseidon = { path = "../../Zircon-Protocol/crates/poseidon" }
+zircon-crypto   = { path = "../../Zircon-Protocol/crates/crypto" }
+rand            = { version = "0.8.6", features = ["std", "getrandom"] }
+getrandom       = { version = "0.2", features = ["js"] }
+
+[features]
+# Expose the js getrandom backend when building for wasm32-unknown-unknown
+js = ["getrandom/js"]

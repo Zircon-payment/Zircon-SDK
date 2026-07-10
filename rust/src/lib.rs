@@ -2,6 +2,23 @@
 //!
 //! Client-side SDK for builders integrating with the Zircon confidential payments protocol.
 //! Handles note generation, cryptographic derivation, and input formatting for Noir ZK provers.
+//!
+//! ## Prover.toml encoding rules
+//!
+//! Noir circuits use two distinct types for numeric inputs — the encoding in Prover.toml differs:
+//!
+//! | Circuit type | Noir declaration | Prover.toml format | Example |
+//! |---|---|---|---|
+//! | `Field` | `amount: Field` | Quoted 64-char hex string | `"0x000...0064"` |
+//! | `u64`   | `amount: u64`   | Bare decimal integer      | `100` |
+//!
+//! **Circuits that use `Field` for amount** (deposit, withdraw, transfer, split, merge, ownership):
+//! amount is encoded as a big-endian `u64` zero-padded to 32 bytes, then hex-formatted.
+//!
+//! **Circuits that use `u64` for amount** (balance, fee):
+//! amount, fee, fee_rate_bps, and amount_limit are emitted as bare decimal integers.
+//!
+//! Every `build_*` function below documents which encoding it applies.
 
 use zircon_crypto::{Note, NoteAsset};
 use rand::RngCore;
@@ -58,6 +75,10 @@ pub fn compute_asset_id(asset: &NoteAsset) -> [u8; 32] {
 ///
 /// Includes `asset_id` as a public input — zero for native XLM,
 /// `Poseidon(issuer, code)` for issued assets.
+///
+/// **Encoding**: `amount` is a `Field` in the circuit, so it is emitted as a
+/// quoted 64-char hex string (big-endian `u64` zero-padded to 32 bytes).
+/// `asset_id` and `commitment` are also `Field` values, hex-encoded the same way.
 pub fn build_deposit_inputs(note: &Note) -> String {
     let mut amount_bytes = [0u8; 32];
     amount_bytes[24..].copy_from_slice(&note.amount.to_be_bytes());
@@ -81,6 +102,10 @@ pub fn build_deposit_inputs(note: &Note) -> String {
 }
 
 /// Format inputs for the **Withdraw** circuit Prover.toml.
+///
+/// **Encoding**: all numeric inputs (`amount`) are `Field` in the circuit and
+/// are emitted as quoted 64-char hex strings. Non-numeric public inputs
+/// (`nullifier`, `merkle_root`, `recipient_hash`) are also `Field` hex strings.
 pub fn build_withdraw_inputs(
     note: &Note,
     siblings: &[[u8; 32]; 32],
@@ -119,6 +144,9 @@ pub fn build_withdraw_inputs(
 }
 
 /// Format inputs for the **Transfer** circuit Prover.toml.
+///
+/// **Encoding**: `input_amount`, `output_amount`, and `fee` are `Field` in the
+/// circuit, emitted as quoted 64-char hex strings.
 pub fn build_transfer_inputs(
     input_note: &Note,
     input_siblings: &[[u8; 32]; 32],
@@ -174,6 +202,9 @@ pub fn build_transfer_inputs(
 }
 
 /// Format inputs for the **Split Note** circuit Prover.toml.
+///
+/// **Encoding**: all amounts and `fee` are `Field` in the circuit, emitted as
+/// quoted 64-char hex strings.
 pub fn build_split_note_inputs(
     input_note: &Note,
     input_siblings: &[[u8; 32]; 32],
@@ -243,6 +274,9 @@ pub fn build_split_note_inputs(
 }
 
 /// Format inputs for the **Merge Notes** circuit Prover.toml.
+///
+/// **Encoding**: all amounts and `fee` are `Field` in the circuit, emitted as
+/// quoted 64-char hex strings.
 pub fn build_merge_notes_inputs(
     input_note1: &Note,
     input_siblings1: &[[u8; 32]; 32],
@@ -324,8 +358,13 @@ pub fn build_merge_notes_inputs(
 
 /// Format inputs for the **Balance** circuit Prover.toml.
 ///
-/// The circuit declares `amount: u64` and `amount_limit: pub u64`, so both
-/// must be emitted as bare integers, not Field hex strings.
+/// **Encoding**: the balance circuit declares `amount: u64` and
+/// `amount_limit: pub u64` — NOT `Field`. Noir requires bare decimal integers
+/// (not hex strings) for `u64` inputs in Prover.toml. Both values are therefore
+/// emitted without quotes, e.g. `amount = 10000000`.
+///
+/// This differs from deposit/withdraw/transfer which use `amount: Field` and
+/// require the `"0x..."` hex encoding.
 pub fn build_balance_inputs(note: &Note, limit: u64) -> String {
     format!(
         "secret = \"{}\"\n\
@@ -344,6 +383,9 @@ pub fn build_balance_inputs(note: &Note, limit: u64) -> String {
 }
 
 /// Format inputs for the **Ownership** circuit Prover.toml.
+///
+/// **Encoding**: `amount` is `Field` in the ownership circuit, emitted as a
+/// quoted 64-char hex string (same as deposit/withdraw).
 pub fn build_ownership_inputs(note: &Note, siblings: &[[u8; 32]; 32], root: [u8; 32]) -> String {
     let mut amount_bytes = [0u8; 32];
     amount_bytes[24..].copy_from_slice(&note.amount.to_be_bytes());
@@ -376,8 +418,12 @@ pub fn build_ownership_inputs(note: &Note, siblings: &[[u8; 32]; 32], root: [u8;
 
 /// Format inputs for the **Fee** circuit Prover.toml.
 ///
-/// The circuit declares `amount: u64`, `fee: pub u64`, `fee_rate_bps: pub u64`,
-/// so all three are emitted as bare integers.
+/// **Encoding**: the fee circuit declares `amount: u64`, `fee: pub u64`, and
+/// `fee_rate_bps: pub u64` — NOT `Field`. All three are emitted as bare decimal
+/// integers without quotes, e.g. `fee = 100`.
+///
+/// This differs from transfer/split/merge which use `fee: Field` and require
+/// the `"0x..."` hex encoding.
 pub fn build_fee_inputs(note: &Note, fee: u64, fee_rate_bps: u64) -> String {
     format!(
         "secret = \"{}\"\n\
